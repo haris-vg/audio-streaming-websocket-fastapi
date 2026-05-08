@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WebSocket Audio Demo</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0f1117; color: #e0e0e0; padding: 2rem; min-height: 100vh; }
+    h1 { color: #fff; font-size: 1.5rem; margin-bottom: 0.25rem; }
+    .subtitle { color: #555; font-size: 0.85rem; margin-bottom: 2rem; }
+
+    /* ── Tabs ── */
+    .tabs { display: flex; gap: 0.5rem; margin-bottom: 2rem; flex-wrap: wrap; }
+    .tab-btn { padding: 0.45rem 1rem; border: 1px solid #2a2d3d; background: #1a1d27; color: #888; border-radius: 6px; cursor: pointer; font-size: 0.85rem; transition: all 0.15s; }
+    .tab-btn:hover { border-color: #444; color: #ccc; }
+    .tab-btn.active { background: #3b82f6; border-color: #3b82f6; color: #fff; }
+    .tab-btn.real { border-color: #7c3aed; }
+    .tab-btn.real.active { background: #7c3aed; border-color: #7c3aed; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    /* ── Card ── */
+    .card { background: #1a1d27; border: 1px solid #2a2d3d; border-radius: 10px; padding: 1.5rem; max-width: 680px; }
+    .card-title { font-size: 0.95rem; font-weight: 600; color: #fff; margin-bottom: 0.25rem; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+    .card-desc { font-size: 0.8rem; color: #555; margin-bottom: 1.25rem; line-height: 1.5; }
+    .badge { font-size: 0.7rem; padding: 0.15rem 0.45rem; border-radius: 4px; font-weight: 500; }
+    .badge-mock { background: #14291f; color: #4ade80; }
+    .badge-real { background: #1e1040; color: #a78bfa; }
+    .path-pill { font-family: monospace; font-size: 0.72rem; background: #0f1117; border: 1px solid #2a2d3d; border-radius: 4px; padding: 0.15rem 0.4rem; color: #666; display: inline-block; }
+
+    /* ── Form ── */
+    label { display: block; font-size: 0.78rem; color: #666; margin-bottom: 0.2rem; margin-top: 0.75rem; }
+    input, textarea { width: 100%; padding: 0.5rem 0.6rem; background: #0f1117; border: 1px solid #2a2d3d; color: #e0e0e0; border-radius: 5px; font-family: inherit; font-size: 0.85rem; transition: border-color 0.15s; }
+    input:focus, textarea:focus { outline: none; border-color: #3b82f6; }
+    textarea { resize: vertical; }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+
+    /* ── Buttons ── */
+    .btn { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.45rem 1rem; border: none; border-radius: 6px; font-size: 0.85rem; cursor: pointer; transition: background 0.15s; font-family: inherit; }
+    .btn-blue   { background: #3b82f6; color: #fff; }
+    .btn-blue:hover  { background: #2563eb; }
+    .btn-purple { background: #7c3aed; color: #fff; }
+    .btn-purple:hover { background: #6d28d9; }
+    .btn-red    { background: #ef4444; color: #fff; }
+    .btn-red:hover   { background: #dc2626; }
+
+    /* ── Status box ── */
+    .sbox { padding: 0.55rem 0.7rem; background: #0f1117; border: 1px solid #1e2130; border-radius: 5px; font-size: 0.8rem; font-family: monospace; min-height: 2rem; white-space: pre-wrap; word-break: break-all; color: #555; margin-top: 0.6rem; }
+    .sbox.ok  { color: #4ade80; border-color: #14291f; }
+    .sbox.err { color: #f87171; border-color: #2d1212; }
+
+    /* ── TTS chat list ── */
+    .tts-history { display: flex; flex-direction: column; gap: 0.6rem; max-height: 340px; overflow-y: auto; margin-bottom: 1rem; padding-right: 0.25rem; }
+    .tts-history:empty::before { content: 'No messages yet.'; color: #333; font-size: 0.8rem; }
+    .tts-entry { background: #0f1117; border: 1px solid #2a2d3d; border-radius: 6px; padding: 0.75rem; }
+    .tts-entry-text { font-size: 0.85rem; color: #aaa; margin-bottom: 0.4rem; font-style: italic; }
+    .tts-entry audio { display: block; width: 100%; margin-top: 0.4rem; }
+
+    /* ── TTS input row ── */
+    .tts-send-row { display: flex; gap: 0.5rem; align-items: flex-end; margin-top: 0.5rem; }
+    .tts-send-row textarea { flex: 1; min-height: 60px; }
+
+    /* ── STT transcript list ── */
+    .transcript-list { display: flex; flex-direction: column; gap: 0.3rem; max-height: 220px; overflow-y: auto; margin-top: 0.6rem; }
+    .transcript-list:empty::before { content: 'No transcripts yet.'; color: #333; font-size: 0.8rem; }
+    .tr-item { padding: 0.35rem 0.6rem; border-left: 2px solid #2a2d3d; font-size: 0.85rem; transition: all 0.2s; }
+    .tr-item.partial   { color: #666; border-color: #3b82f6; font-style: italic; }
+    .tr-item.committed { color: #e0e0e0; border-color: #4ade80; }
+
+    /* ── Debug raw panel ── */
+    details { margin-top: 0.75rem; }
+    summary { font-size: 0.78rem; color: #444; cursor: pointer; user-select: none; }
+    summary:hover { color: #666; }
+    .raw-log { font-family: monospace; font-size: 0.72rem; color: #555; background: #0a0c12; border: 1px solid #1e2130; border-radius: 4px; padding: 0.5rem; max-height: 160px; overflow-y: auto; margin-top: 0.4rem; white-space: pre-wrap; word-break: break-all; }
+
+    audio { display: block; width: 100%; }
+  </style>
+</head>
+<body>
+
+<h1>WebSocket Audio Demo</h1>
+<p class="subtitle">Mock endpoints + ElevenLabs proxy — learning project</p>
+
+<div class="tabs">
+  <button class="tab-btn active" onclick="tab('echo')">Echo</button>
+  <button class="tab-btn" onclick="tab('mtts')">Mock TTS</button>
+  <button class="tab-btn" onclick="tab('mstt')">Mock STT</button>
+  <button class="tab-btn real" onclick="tab('rtts')">ElevenLabs TTS</button>
+  <button class="tab-btn real" onclick="tab('rstt')">ElevenLabs STT</button>
+</div>
+
+<!-- ── ECHO ─────────────────────────────────────────────────── -->
+<div id="panel-echo" class="panel active">
+  <div class="card">
+    <div class="card-title">Echo WebSocket <span class="badge badge-mock">mock</span></div>
+    <div class="card-desc"><span class="path-pill">ws://localhost:8000/ws</span> — sends back whatever you type.</div>
+    <label>Message</label>
+    <input id="echo-in" type="text" placeholder="Type and press Enter" onkeydown="if(event.key==='Enter')sendEcho()">
+    <button class="btn btn-blue" style="margin-top:0.6rem" onclick="sendEcho()">Send</button>
+    <div id="echo-st" class="sbox">—</div>
+  </div>
+</div>
+
+<!-- ── MOCK TTS ──────────────────────────────────────────────── -->
+<div id="panel-mtts" class="panel">
+  <div class="card">
+    <div class="card-title">Mock TTS Streaming <span class="badge badge-mock">mock</span></div>
+    <div class="card-desc">
+      <span class="path-pill">ws://localhost:8000/v1/text-to-speech/{voice_id}/stream-input</span><br>
+      Returns silent WAV chunks in ElevenLabs message format. Each submission adds to the list.
+    </div>
+    <div class="tts-history" id="mtts-history"></div>
+    <div class="row-2">
+      <div><label>Voice ID</label><input id="mtts-voice" value="21m00Tcm4TlvDq8ikWAM"></div>
+      <div><label>Model</label><input id="mtts-model" value="eleven_monolingual_v1"></div>
+    </div>
+    <label>Text</label>
+    <div class="tts-send-row">
+      <textarea id="mtts-text" placeholder="Type something to speak..." onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();runTTS('m')}">Hello world. This is a mock TTS test.</textarea>
+      <button class="btn btn-blue" onclick="runTTS('m')">Speak</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── MOCK STT ──────────────────────────────────────────────── -->
+<div id="panel-mstt" class="panel">
+  <div class="card">
+    <div class="card-title">Mock STT Realtime <span class="badge badge-mock">mock</span></div>
+    <div class="card-desc">
+      <span class="path-pill">ws://localhost:8000/v1/speech-to-text/realtime</span><br>
+      Sends audio to mock — returns rotating fake transcripts in ElevenLabs format.
+    </div>
+    <button id="mstt-btn" class="btn btn-blue" onclick="toggleSTT('m')">Start Recording</button>
+    <div id="mstt-st" class="sbox">—</div>
+    <label>Transcripts</label>
+    <div id="mstt-transcripts" class="transcript-list"></div>
+    <details>
+      <summary>Raw messages (debug)</summary>
+      <div id="mstt-raw" class="raw-log">—</div>
+    </details>
+  </div>
+</div>
+
+<!-- ── REAL TTS ──────────────────────────────────────────────── -->
+<div id="panel-rtts" class="panel">
+  <div class="card">
+    <div class="card-title">ElevenLabs TTS Proxy <span class="badge badge-real">real</span></div>
+    <div class="card-desc">
+      <span class="path-pill">ws://localhost:8000/elevenlabs/v1/text-to-speech/{voice_id}/stream-input</span><br>
+      Proxies to ElevenLabs. API key stays server-side. Each submission adds to the list.
+    </div>
+    <div class="tts-history" id="rtts-history"></div>
+    <div class="row-2">
+      <div><label>Voice ID</label><input id="rtts-voice" value="21m00Tcm4TlvDq8ikWAM"></div>
+      <div><label>Model</label><input id="rtts-model" value="eleven_monolingual_v1"></div>
+    </div>
+    <label>Text</label>
+    <div class="tts-send-row">
+      <textarea id="rtts-text" placeholder="Type something to speak..." onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();runTTS('r')}">Hello! This is a real ElevenLabs TTS test via the proxy.</textarea>
+      <button class="btn btn-purple" onclick="runTTS('r')">Speak</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── REAL STT ──────────────────────────────────────────────── -->
+<div id="panel-rstt" class="panel">
+  <div class="card">
+    <div class="card-title">ElevenLabs STT Proxy <span class="badge badge-real">real</span></div>
+    <div class="card-desc">
+      <span class="path-pill">ws://localhost:8000/elevenlabs/v1/speech-to-text/realtime</span><br>
+      Streams PCM16 mic audio via proxy to ElevenLabs (VAD auto-commit). Set <code>ELEVENLABS_API_KEY</code> in <code>.env</code>.
+    </div>
+    <button id="rstt-btn" class="btn btn-purple" onclick="toggleSTT('r')">Start Recording</button>
+    <div id="rstt-st" class="sbox">—</div>
+    <label>Transcripts</label>
+    <div id="rstt-transcripts" class="transcript-list"></div>
+    <details>
+      <summary>Raw messages (debug)</summary>
+      <div id="rstt-raw" class="raw-log">—</div>
+    </details>
+  </div>
+</div>
+
+<script>
+// ── Helpers ──────────────────────────────────────────────────
+const TABS = ['echo','mtts','mstt','rtts','rstt'];
+
+function tab(name) {
+  document.querySelectorAll('.tab-btn').forEach((b, i) => b.classList.toggle('active', TABS[i] === name));
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.getElementById(`panel-${name}`).classList.add('active');
+}
+
+function setStatus(id, text, cls = '') {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = text;
+  el.className = 'sbox' + (cls ? ' ' + cls : '');
+}
+
+function escHtml(str) {
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// Parse a WS MessageEvent that might be text OR binary (Blob / ArrayBuffer)
+async function parseMsg(e) {
+  if (typeof e.data === 'string') return e.data;
+  if (e.data instanceof Blob)        return await e.data.text();
+  if (e.data instanceof ArrayBuffer) return new TextDecoder().decode(e.data);
+  return String(e.data);
+}
+
+// ── Echo ─────────────────────────────────────────────────────
+let echoWs = null;
+function sendEcho() {
+  const msg = document.getElementById('echo-in').value.trim();
+  if (!msg) return;
+  if (!echoWs || echoWs.readyState > 1) {
+    echoWs = new WebSocket(`ws://${location.host}/ws`);
+    echoWs.onmessage = e => setStatus('echo-st', '<-- ' + e.data, 'ok');
+    echoWs.onerror   = () => setStatus('echo-st', 'Connection error', 'err');
+  }
+  const send = () => { echoWs.send(msg); setStatus('echo-st', '--> ' + msg); };
+  echoWs.readyState === 1 ? send() : (echoWs.onopen = send);
+}
+
+// ── TTS ──────────────────────────────────────────────────────
+function runTTS(mode) {
+  const pfx     = mode === 'm' ? 'mtts' : 'rtts';
+  const voiceId = document.getElementById(`${pfx}-voice`).value.trim();
+  const modelId = document.getElementById(`${pfx}-model`).value.trim();
+  const textEl  = document.getElementById(`${pfx}-text`);
+  const text    = textEl.value.trim();
+  if (!text) return;
+
+  const wsPath = mode === 'm'
+    ? `/v1/text-to-speech/${voiceId}/stream-input`
+    : `/elevenlabs/v1/text-to-speech/${voiceId}/stream-input`;
+
+  // Create a new history entry
+  const history = document.getElementById(`${pfx}-history`);
+  const entry   = document.createElement('div');
+  entry.className = 'tts-entry';
+  entry.innerHTML = `<div class="tts-entry-text">"${escHtml(text)}"</div>
+                     <div class="sbox">Connecting...</div>
+                     <audio controls style="display:none"></audio>`;
+  history.appendChild(entry);
+  history.scrollTop = history.scrollHeight;
+
+  // Clear input for next message
+  textEl.value = '';
+
+  const statusEl = entry.querySelector('.sbox');
+  const audioEl  = entry.querySelector('audio');
+  const chunks   = [];
+
+  const ws = new WebSocket(`ws://${location.host}${wsPath}?model_id=${modelId}`);
+
+  ws.onopen = () => {
+    statusEl.textContent = 'Sending...';
+    ws.send(JSON.stringify({ text: ' ', voice_settings: { stability: 0.5, similarity_boost: 0.8 }, xi_api_key: 'demo', generation_config: { chunk_length_schedule: [120] } }));
+    ws.send(JSON.stringify({ text: text + ' ' }));
+    ws.send(JSON.stringify({ text: '' }));
+  };
+
+  ws.onmessage = e => {
+    const msg = JSON.parse(e.data);
+    if (msg.error) {
+      statusEl.textContent = 'Error: ' + msg.error;
+      statusEl.className = 'sbox err';
+      return;
+    }
+    if (msg.audio) {
+      chunks.push(msg.audio);
+      statusEl.textContent = `Receiving... (${chunks.length} chunk${chunks.length > 1 ? 's' : ''})`;
+    }
+    if (msg.isFinal) {
+      statusEl.textContent = `Done — ${chunks.length} chunk(s).`;
+      statusEl.className = 'sbox ok';
+      audioEl.style.display = 'block';
+      playTTSAudio(chunks, mode, audioEl);
+      history.scrollTop = history.scrollHeight;
+    }
+  };
+
+  ws.onerror = () => { statusEl.textContent = 'WebSocket error'; statusEl.className = 'sbox err'; };
+}
+
+function playTTSAudio(chunks, mode, audioEl) {
+  if (mode === 'm') {
+    // Mock: each chunk is a complete WAV — play as a queue
+    const urls = chunks.map(b64 => {
+      const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+      return URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+    });
+    let i = 0;
+    const next = () => {
+      if (i >= urls.length) return;
+      audioEl.src = urls[i];
+      audioEl.onended = () => { URL.revokeObjectURL(urls[i]); i++; next(); };
+      audioEl.play();
+    };
+    next();
+  } else {
+    // Real ElevenLabs: MP3 stream — concatenate all chunks and play
+    const all = chunks.flatMap(b64 => Array.from(Uint8Array.from(atob(b64), c => c.charCodeAt(0))));
+    const blob = new Blob([new Uint8Array(all)], { type: 'audio/mpeg' });
+    audioEl.src = URL.createObjectURL(blob);
+    audioEl.play();
+  }
+}
+
+// ── STT ──────────────────────────────────────────────────────
+const stt = { m: { recording: false }, r: { recording: false } };
+
+async function toggleSTT(mode) {
+  stt[mode].recording ? stopSTT(mode) : await startSTT(mode);
+}
+
+async function startSTT(mode) {
+  const pfx = mode === 'm' ? 'mstt' : 'rstt';
+  const btn = document.getElementById(`${pfx}-btn`);
+  const s   = stt[mode];
+
+  const wsPath = mode === 'm'
+    ? '/v1/speech-to-text/realtime?model_id=scribe_v2_realtime'
+    : '/elevenlabs/v1/speech-to-text/realtime?model_id=scribe_v2_realtime';
+
+  s.ws = new WebSocket(`ws://${location.host}${wsPath}`);
+  setStatus(`${pfx}-st`, 'Connecting...');
+
+  s.ws.onmessage = async e => {
+    const rawText = await parseMsg(e);
+
+    // Always show raw for debugging
+    const rawEl = document.getElementById(`${pfx}-raw`);
+    if (rawEl) rawEl.textContent = rawText;
+
+    let msg;
+    try { msg = JSON.parse(rawText); } catch (_) { return; }
+
+    // ElevenLabs uses "message_type" for both client and server messages
+    const mtype = msg.message_type ?? msg.type ?? '';
+
+    // Handle known error shapes
+    if (msg.error || mtype === 'error' || mtype === 'auth_error') {
+      setStatus(`${pfx}-st`, `[${mtype || 'error'}] ${msg.message ?? msg.error ?? rawText}`, 'err');
+      return;
+    }
+
+    if (mtype === 'session_started') {
+      setStatus(`${pfx}-st`, 'Session active. Speak now.', 'ok');
+
+    } else if (mtype === 'partial_transcript') {
+      const list = document.getElementById(`${pfx}-transcripts`);
+      let partial = list.querySelector('.tr-item.partial');
+      if (!partial) {
+        partial = document.createElement('div');
+        partial.className = 'tr-item partial';
+        list.appendChild(partial);
+      }
+      partial.textContent = msg.text;
+      setStatus(`${pfx}-st`, '[partial] ' + msg.text.substring(0, 60), 'ok');
+
+    } else if (mtype === 'committed_transcript' || mtype === 'committed_transcript_with_timestamps') {
+      const list = document.getElementById(`${pfx}-transcripts`);
+      // promote partial → committed
+      const partial = list.querySelector('.tr-item.partial');
+      if (partial) {
+        partial.className = 'tr-item committed';
+        partial.textContent = msg.text;
+      } else {
+        const item = document.createElement('div');
+        item.className = 'tr-item committed';
+        item.textContent = msg.text;
+        list.appendChild(item);
+      }
+      list.scrollTop = list.scrollHeight;
+      setStatus(`${pfx}-st`, 'Session active. Speak now.', 'ok');
+    }
+  };
+
+  s.ws.onerror = () => setStatus(`${pfx}-st`, 'WebSocket error', 'err');
+
+  await new Promise(resolve => { s.ws.onopen = resolve; });
+  setStatus(`${pfx}-st`, 'Connected. Requesting mic...');
+
+  try {
+    // Both modes: PCM16 @ 16 kHz binary frames
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    s.audioCtx  = new AudioContext({ sampleRate: 16000 });
+    const src   = s.audioCtx.createMediaStreamSource(stream);
+    // ScriptProcessor is deprecated but broadly supported and keeps this demo self-contained
+    s.processor = s.audioCtx.createScriptProcessor(4096, 1, 1);
+    s.processor.onaudioprocess = ev => {
+      if (!s.ws || s.ws.readyState !== 1) return;
+      const f32 = ev.inputBuffer.getChannelData(0);
+      const i16 = new Int16Array(f32.length);
+      for (let i = 0; i < f32.length; i++) {
+        i16[i] = Math.max(-32768, Math.min(32767, f32[i] * 32768));
+      }
+      s.ws.send(i16.buffer);
+    };
+    src.connect(s.processor);
+    s.processor.connect(s.audioCtx.destination);
+    s.stream = stream;
+
+    s.recording = true;
+    btn.textContent = 'Stop Recording';
+    btn.className = 'btn btn-red';
+    setStatus(`${pfx}-st`, 'Mic active. Waiting for session_started...', 'ok');
+  } catch (err) {
+    setStatus(`${pfx}-st`, 'Mic error: ' + err.message, 'err');
+    if (s.ws) s.ws.close();
+  }
+}
+
+function stopSTT(mode) {
+  const pfx = mode === 'm' ? 'mstt' : 'rstt';
+  const s   = stt[mode];
+  const btn = document.getElementById(`${pfx}-btn`);
+
+  if (s.processor) { s.processor.disconnect(); s.processor = null; }
+  if (s.audioCtx)  { s.audioCtx.close(); s.audioCtx = null; }
+  if (s.stream)    { s.stream.getTracks().forEach(t => t.stop()); s.stream = null; }
+
+  if (s.ws && s.ws.readyState === 1) {
+    if (mode === 'm') {
+      // Mock: send commit to get a final transcript, then close
+      s.ws.send(JSON.stringify({ message_type: 'commit' }));
+      setTimeout(() => { if (s.ws) { s.ws.close(); s.ws = null; } }, 300);
+    } else {
+      // Real ElevenLabs: VAD handles auto-commit — just close
+      s.ws.close();
+      s.ws = null;
+    }
+  }
+
+  s.recording = false;
+  btn.textContent = 'Start Recording';
+  btn.className = mode === 'r' ? 'btn btn-purple' : 'btn btn-blue';
+  setStatus(`${pfx}-st`, 'Stopped.');
+}
+</script>
+</body>
+</html>
